@@ -115,3 +115,10 @@ Sprites generiert mit **Google Imagen 3** (Nano Banana Pro)
 ### Audio
 - **Musik**: Scott Buckley - CC-BY 4.0 - https://www.scottbuckley.com.au
 - **Sound-Effekte**: Shapeforms Audio - https://shapeforms.itch.io/shapeforms-audio-free-sfx
+
+## Lizenz und Fremdmaterial
+
+- **Code:** MIT-Lizenz (siehe `LICENSE`). Sie dürfen ihn ändern und in eigene Projekte übernehmen, auch in Ihr Abschlussprojekt, solange der Lizenzhinweis erhalten bleibt.
+- **Grafik:** Die Sprites in `assets/` sind mit Google Imagen 3 erzeugt und stehen, soweit an ihnen Rechte bestehen, ebenfalls unter der MIT-Lizenz.
+- **Musik:** Scott Buckley, CC BY 4.0 (https://www.scottbuckley.com.au). Bei Weitergabe den Urheber nennen.
+- **Sound-Effekte:** Shapeforms Audio, nicht im Repository enthalten und nicht von dieser Lizenz erfasst (siehe oben, Abschnitt „Sound-Effekte“).
