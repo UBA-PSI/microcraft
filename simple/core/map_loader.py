@@ -2,7 +2,9 @@
 The map: which tiles are ground or rock, and where the mineral patches are.
 
 load_map() reads data/map.csv, a grid of numbers (0 ground, 1 rock,
-8 and 9 start positions, see config.py) into a GameMap object.
+2 old mineral marker, drawn as ground, 8 and 9 start positions, see config.py)
+into a GameMap object. Units of the simple version walk across rock, too
+(MovementSystem in systems.py); rock only changes the picture.
 The mineral patches you can mine are added later by World (world.py) from
 data/scenario.json.
 
@@ -47,7 +49,11 @@ class GameMap:
     ai_spawn: tuple = (0, 0)
 
     def is_walkable(self, x: int, y: int) -> bool:
-        """True if (x, y) is on the map and not rock."""
+        """True if (x, y) is on the map and not rock.
+
+        Not used by the simple version (its units walk in a straight line). The full
+        version has its own GameMap whose A* search (full/core/systems.py) needs this.
+        """
         if not (0 <= x < self.width and 0 <= y < self.height):
             return False
         return self.tiles[y][x] not in (TILE_WALL, TILE_MINERAL)

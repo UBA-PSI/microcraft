@@ -49,12 +49,24 @@ class Game:
     CAMERA_SPEED = 15.0  # Tiles per second
 
     def __init__(self, verbose: bool = False, debug: bool = False, xmas: bool = False):
-        self.world = World()
-        self.particles = ParticleSystem()
         self.running = True
         self.verbose = verbose
         self.debug = debug
         self.xmas = xmas
+        self.new_round()
+
+    def new_round(self) -> None:
+        """Fresh world, systems and handlers: for the first round and after each restart (R).
+
+        The map and the scenario are loaded afterwards, by setup() or by
+        load_round() in main() (with loading screen).
+        """
+        # The handlers of the last round are still subscribed at the bus.
+        # Remove them, otherwise every event would reach old and new handlers.
+        event_bus.clear()
+
+        self.world = World()
+        self.particles = ParticleSystem()
 
         # Systems
         self.movement = MovementSystem(self.world)
@@ -63,22 +75,22 @@ class Game:
         self.production = ProductionSystem(self.world)
         self.building = BuildingPlacementSystem(self.world)
         self.fog = FogOfWarSystem(self.world)
-        self.ai = AISystem(self.world, team=2, debug=debug)
+        self.ai = AISystem(self.world, team=2, debug=self.debug)
 
         # Game messages (Funksprüche)
         self.messages = GameMessageSystem()
 
         # Effect handlers - festive explosions for Christmas mode
-        if xmas:
+        if self.xmas:
             self.explosion_handler = FestiveExplosionHandler(self.particles)
         else:
             self.explosion_handler = ExplosionHandler(self.particles)
         self.attack_handler = AttackFlashHandler(self.particles, self.world)
-        if verbose:
+        if self.verbose:
             self.logger = LoggerHandler(verbose=True)
 
         # AI Logger (always active in debug mode)
-        if debug:
+        if self.debug:
             self.ai_logger = AILoggerHandler(log_file="ai_debug.log")
 
         # Timing
@@ -95,7 +107,10 @@ class Game:
         self.world.load_map(DATA_DIR / "map.csv")
         self.world.load_scenario(DATA_DIR / "scenario.json")
 
-        # Assign workers to gather
+        self.send_workers_to_minerals()
+
+    def send_workers_to_minerals(self) -> None:
+        """At the start of a round every worker mines at the nearest mineral patch."""
         for entity in self.world.entities.values():
             if isinstance(entity, Worker):
                 mineral = self.world.get_nearest_mineral(entity.x, entity.y)
@@ -159,12 +174,12 @@ class Game:
             first_selected = self.world.get_entity(first_id)
 
         # Build mode: place building
-        if self.build_mode and self.build_type and first_selected:
-            if isinstance(first_selected, Worker):
+        if self.build_mode:
+            if isinstance(first_selected, Worker) and first_selected.alive:
                 first_selected.build_target = (self.build_type, wx, wy)
-                self.build_mode = False
-                self.build_type = None
+                first_selected.gather_target = None
                 event_bus.publish(CommandEvent(entity_id=first_selected.id, team=1))
+            self.cancel_build_mode()    # also when the worker died in the meantime
             return
 
         # Click on own entity: select it
@@ -201,6 +216,7 @@ class Game:
                         best_dist_sq = dist_sq
                         best_mineral = mineral
             if best_mineral:
+                worker.build_target = None
                 worker.gather_target = best_mineral
                 worker.state = "moving_to_mineral"
                 worker.destination = best_mineral.pos
@@ -213,6 +229,9 @@ class Game:
             for unit in selected_units:
                 if isinstance(unit, Soldier):
                     unit.target = clicked_entity.id
+                else:
+                    unit.gather_target = None
+                    unit.build_target = None
                 unit.destination = (clicked_entity.x, clicked_entity.y)
             # Publish command event for first unit
             if selected_units:
@@ -228,6 +247,7 @@ class Game:
             unit.target = None
             if isinstance(unit, Worker):
                 unit.gather_target = None
+                unit.build_target = None
                 unit.state = "idle"
             event_bus.publish(CommandEvent(entity_id=unit.id, team=1))
         else:
@@ -242,6 +262,7 @@ class Game:
                     unit.target = None
                     if isinstance(unit, Worker):
                         unit.gather_target = None
+                        unit.build_target = None
                         unit.state = "idle"
             # Publish command event for first unit
             if selected_units:
@@ -256,6 +277,10 @@ class Game:
         if isinstance(selected, Worker):
             self.build_mode = True
             self.build_type = building_type
+
+    def cancel_build_mode(self) -> None:
+        self.build_mode = False
+        self.build_type = None
 
     def request_production(self) -> None:
         """Request production from selected building."""
@@ -296,48 +321,41 @@ class Game:
         """Cleanup game resources."""
         pass
 
-    def reset(self) -> None:
-        """Reset game to initial state for a new game."""
-        # Reinitialize world and particles
-        self.world = World()
-        self.particles = ParticleSystem()
 
-        # Reinitialize all systems with new world
-        self.movement = MovementSystem(self.world)
-        self.combat = CombatSystem(self.world)
-        self.resources = ResourceSystem(self.world)
-        self.production = ProductionSystem(self.world)
-        self.building = BuildingPlacementSystem(self.world)
-        self.fog = FogOfWarSystem(self.world)
-        self.ai = AISystem(self.world, team=2, debug=self.debug)
+def load_round(game, renderer):
+    """Loading screen, map, scenario, camera, fade-in. Returns the two sound handlers.
 
-        # Reset game messages
-        self.messages = GameMessageSystem()
+    Called at the start and after each restart (R). The sound handlers subscribe
+    at the event bus, so they are created anew after Game.new_round() cleared it.
+    """
+    import pygame
+    from full.core.effects import MusicEventHandler
 
-        # Reinitialize effect handlers
-        if self.xmas:
-            self.explosion_handler = FestiveExplosionHandler(self.particles)
-        else:
-            self.explosion_handler = ExplosionHandler(self.particles)
-        self.attack_handler = AttackFlashHandler(self.particles, self.world)
-        if self.verbose:
-            self.logger = LoggerHandler(verbose=True)
+    renderer.show_loading_text("BUILDING MAP...")
+    game.world.load_map(DATA_DIR / "map.csv")      # map only, no entities yet
+    renderer.prepare_terrain(game.world.game_map)
 
-        # AI Logger (always active in debug mode)
-        if self.debug:
-            self.ai_logger = AILoggerHandler(log_file="ai_debug.log")
+    renderer.show_loading_text("GETTING READY")
+    renderer.sfx.play('getting_ready')
+    pygame.time.wait(1000)
 
-        # Reset timing
-        self.accumulator = 0.0
-        self.last_time = time.time()
+    # Load the scenario before the fade-in, so the camera can start at the player's base
+    game.world.load_scenario(DATA_DIR / "scenario.json")
+    player_base = game.world.get_base(1)
+    if player_base:
+        renderer.camera.center_on(player_base.x, player_base.y)
+        renderer.camera.clamp_to_map(game.world.game_map.width, game.world.game_map.height)
 
-        # Reset selection & build mode
-        self.selection = SelectionManager()
-        self.build_mode = False
-        self.build_type = None
+    renderer.fade_in(1000, game.world.game_map)
+    pygame.time.wait(1000)
 
-        # Reload scenario
-        self.setup()
+    game.send_workers_to_minerals()
+
+    music_handler = MusicEventHandler(renderer.music)   # music changes when the base is attacked
+    sfx_handler = SFXEventHandler(renderer.sfx)         # sound effects for game events
+
+    game.last_time = time.time()    # the loading screen does not count as game time
+    return music_handler, sfx_handler
 
 
 def main():
@@ -363,46 +381,7 @@ def main():
         print("Install with: pip install pygame")
         sys.exit(1)
 
-    # === Loading sequence ===
-    # Musik läuft bereits, jetzt Map bauen
-    renderer.show_loading_text("BUILDING MAP...")
-
-    # Map laden (ohne Entities)
-    game.world.load_map(DATA_DIR / "map.csv")
-    renderer.prepare_terrain(game.world.game_map)
-
-    renderer.show_loading_text("GETTING READY")
-    renderer.sfx.play('getting_ready')
-    pygame.time.wait(1000)
-
-    # Szenario laden um Base-Position zu kennen (vor Fade-in)
-    game.world.load_scenario(DATA_DIR / "scenario.json")
-
-    # Kamera auf Spieler-Base setzen (kein Sprung nach Fade-in)
-    player_base = game.world.get_base(1)
-    if player_base:
-        renderer.camera.center_on(player_base.x, player_base.y)
-        renderer.camera.clamp_to_map(game.world.game_map.width, game.world.game_map.height)
-
-    # Fade-in
-    renderer.fade_in(1000, game.world.game_map)
-    pygame.time.wait(1000)
-
-    # Worker initialisieren
-    for entity in game.world.entities.values():
-        if isinstance(entity, Worker):
-            mineral = game.world.get_nearest_mineral(entity.x, entity.y)
-            if mineral:
-                entity.gather_target = mineral
-                entity.state = "moving_to_mineral"
-                entity.destination = mineral.pos
-
-    # Music event handler für Base-Angriffe
-    from full.core.effects import MusicEventHandler
-    music_handler = MusicEventHandler(renderer.music)
-
-    # SFX event handler für Game-Events
-    sfx_handler = SFXEventHandler(renderer.sfx)
+    music_handler, sfx_handler = load_round(game, renderer)
 
     print("MicroCraft Full started!")
     print("Controls: WASD=Camera, Click=Select/Move/Attack, Q=Produce, B=Build, ESC=Quit")
@@ -416,9 +395,15 @@ def main():
         while game.running:
             input_state = renderer.handle_input()
 
-            if input_state['quit']:
+            if input_state['quit']:     # window closed
                 game.running = False
                 break
+            if input_state['key_escape']:
+                if game.build_mode:
+                    game.cancel_build_mode()    # Esc first leaves build mode ...
+                else:
+                    game.running = False        # ... and otherwise ends the game
+                    break
 
             # Game-Over Input Handling
             if game.world.game_over:
@@ -444,69 +429,12 @@ def main():
                             entity.target = None
 
                 if input_state.get('key_r'):
-                    # Reset game state (ohne setup aufzurufen)
-                    game.world = World()
-                    game.particles = ParticleSystem()
-                    game.movement = MovementSystem(game.world)
-                    game.combat = CombatSystem(game.world)
-                    game.resources = ResourceSystem(game.world)
-                    game.production = ProductionSystem(game.world)
-                    game.building = BuildingPlacementSystem(game.world)
-                    game.fog = FogOfWarSystem(game.world)
-                    game.ai = AISystem(game.world, team=2, debug=game.debug)
-                    game.messages = GameMessageSystem()
-                    if game.xmas:
-                        game.explosion_handler = FestiveExplosionHandler(game.particles)
-                    else:
-                        game.explosion_handler = ExplosionHandler(game.particles)
-                    game.attack_handler = AttackFlashHandler(game.particles, game.world)
-                    if game.verbose:
-                        game.logger = LoggerHandler(verbose=True)
-                    if game.debug:
-                        game.ai_logger = AILoggerHandler(log_file="ai_debug.log")
-                    game.accumulator = 0.0
-                    game.last_time = time.time()
-                    game.selection = SelectionManager()
-                    game.build_mode = False
-                    game.build_type = None
-
-                    # Reset terrain surface
+                    # New round: Game.new_round() clears the event bus and creates
+                    # world, systems and handlers anew, load_round() loads the map
+                    game.new_round()
                     renderer._terrain_surface = None
-
-                    # Loading sequence
                     renderer.music.reset()
-                    renderer.show_loading_text("BUILDING MAP...")
-
-                    game.world.load_map(DATA_DIR / "map.csv")
-                    renderer.prepare_terrain(game.world.game_map)
-
-                    renderer.show_loading_text("GETTING READY")
-                    renderer.sfx.play('getting_ready')
-                    pygame.time.wait(1000)
-
-                    # Szenario laden um Base-Position zu kennen (vor Fade-in)
-                    game.world.load_scenario(DATA_DIR / "scenario.json")
-
-                    # Kamera auf Spieler-Base setzen (kein Sprung nach Fade-in)
-                    player_base = game.world.get_base(1)
-                    if player_base:
-                        renderer.camera.center_on(player_base.x, player_base.y)
-                        renderer.camera.clamp_to_map(game.world.game_map.width, game.world.game_map.height)
-
-                    renderer.fade_in(1000, game.world.game_map)
-                    pygame.time.wait(1000)
-
-                    for entity in game.world.entities.values():
-                        if isinstance(entity, Worker):
-                            mineral = game.world.get_nearest_mineral(entity.x, entity.y)
-                            if mineral:
-                                entity.gather_target = mineral
-                                entity.state = "moving_to_mineral"
-                                entity.destination = mineral.pos
-
-                    # Music and SFX event handlers neu erstellen
-                    music_handler = MusicEventHandler(renderer.music)
-                    sfx_handler = SFXEventHandler(renderer.sfx)
+                    music_handler, sfx_handler = load_round(game, renderer)
                     continue
 
                 if input_state.get('key_q'):

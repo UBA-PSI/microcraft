@@ -150,6 +150,13 @@ class BuildingConstructionStartEvent:
 
 
 @dataclass
+class BuildingConstructionCancelledEvent:
+    """Fired when a worker gets a new order before its building is finished (or while waiting for minerals)."""
+    worker_id: int
+    team: int
+
+
+@dataclass
 class BuildingConstructionProgressEvent:
     """Fired to update building construction progress."""
     worker_id: int

@@ -45,8 +45,8 @@ def main():
     game.setup()
     renderer = SimpleRenderer(SCREEN_WIDTH, SCREEN_HEIGHT)
 
-    # Each handler subscribes itself at the event bus in its __init__.
-    # The combat code does not know any of them.
+    # Each handler subscribes itself at the event bus in its __init__. The bus keeps it,
+    # so the names below are never used again. The combat code knows none of them.
     if FestiveExplosionHandler is not None:
         festive_handler = FestiveExplosionHandler(game.particles)
 

@@ -25,6 +25,7 @@ from .events import (
     BaseUnderAttackEvent,
     AIDecisionEvent,
     BuildingConstructionStartEvent,
+    BuildingConstructionCancelledEvent,
     BuildingConstructionProgressEvent,
     InsufficientMineralsEvent,
     WorkerWaitingForMineralsEvent,
@@ -352,7 +353,7 @@ class CombatSystem:
                     # Move toward target
                     entity.destination = (target.x, target.y)
 
-        # Process deaths
+        # Process deaths: tell everyone, then remove the dead from the world
         for target, killer_id in dead_entities:
             event_bus.publish(DeathEvent(
                 entity_id=target.id,
@@ -361,6 +362,7 @@ class CombatSystem:
                 pos=target.pos,
                 killer_id=killer_id
             ))
+            self.world.remove_entity(target.id)
 
 
 class ResourceSystem:
@@ -604,6 +606,11 @@ class BuildingPlacementSystem:
                 continue
 
             if entity.build_target is None:
+                if entity.id in self._build_timers or entity.waiting_for_minerals:
+                    # The worker got a new order while building or waiting
+                    self._build_timers.pop(entity.id, None)
+                    event_bus.publish(BuildingConstructionCancelledEvent(
+                        worker_id=entity.id, team=entity.team))
                 entity.waiting_for_minerals = False
                 continue
 
@@ -657,29 +664,28 @@ class BuildingPlacementSystem:
 
             entity.waiting_for_minerals = False
 
-            # Fire construction start event (only once when timer starts)
+            # Construction starts: check once that no building stands there
+            # (units walking past do not matter), then fire the start event
             if entity.id not in self._build_timers:
+                occupied = False
+                for other in self.world.entities.values():
+                    if isinstance(other, Building) and other.alive:
+                        odx = other.x - bx
+                        ody = other.y - by
+                        if odx * odx + ody * ody < 2.0:
+                            occupied = True
+                            break
+                if occupied:
+                    entity.build_target = None
+                    continue
+
+                self._build_timers[entity.id] = 0.0
                 event_bus.publish(BuildingConstructionStartEvent(
                     worker_id=entity.id,
                     team=entity.team,
                     building_type=building_type,
                     pos=(bx, by)
                 ))
-
-            # Check for existing entities at build site
-            occupied = False
-            for other in self.world.entities.values():
-                if other.alive and other.id != entity.id:
-                    odx = other.x - bx
-                    ody = other.y - by
-                    if odx * odx + ody * ody < 2.0:
-                        occupied = True
-                        break
-            if occupied:
-                # Something is in the way - cancel build
-                entity.build_target = None
-                self._build_timers[entity.id] = 0
-                continue
 
             # Progress building
             self._build_timers[entity.id] = self._build_timers.get(entity.id, 0) + dt
@@ -701,7 +707,7 @@ class BuildingPlacementSystem:
                 ))
 
                 entity.build_target = None
-                self._build_timers[entity.id] = 0
+                del self._build_timers[entity.id]
 
 
 class FogOfWarSystem:
@@ -800,7 +806,7 @@ class AISystem:
         elif self.state == self.STATE_SCOUTING:
             self._do_scouting(soldiers, barracks_list)
         elif self.state == self.STATE_RAID:
-            self._do_raid(soldiers)
+            self._do_raid(soldiers, barracks_list)
 
         # Assign idle workers to gather
         self._assign_workers_to_gather(workers)
@@ -993,8 +999,22 @@ class AISystem:
             self._log("state_change", f"Player base found at {self.player_base_pos}, transitioning to RAID!")
             self.state = self.STATE_RAID
 
-    def _do_raid(self, soldiers: List[Soldier]) -> None:
-        """Raid: All-out attack on player base."""
+    def _do_raid(self, soldiers: List[Soldier], barracks_list: List[Barracks]) -> None:
+        """Raid: attack the player base, keep producing, rebuild the army if it gets too small."""
+        if len(soldiers) < self.scout_army_size:
+            self._log("state_change", f"Raid: only {len(soldiers)} soldiers left, back to ARMY_BUILD")
+            self.state = self.STATE_ARMY_BUILD
+            return
+
+        # Keep producing soldiers (as in scouting)
+        for barracks in barracks_list:
+            if len(barracks.production_queue) < 2 and self.world.team_minerals[self.team] >= 75:
+                if self._can_take_action():
+                    barracks.start_production()
+                    self._mark_action_taken()
+                    self._log("build_soldier", f"Raid: Queued additional soldier (total: {len(soldiers)})")
+                    break  # Only queue one unit per action
+
         if not self.player_base_pos:
             # Try to find player base
             enemy_base = self.world.get_base(1)
@@ -1005,16 +1025,18 @@ class AISystem:
                 self._log("raid", "Cannot find player base, aborting raid")
                 return
 
-        # Send ALL soldiers to player base
+        # Send every soldier without a fight to the player base. Only the destination
+        # is set: CombatSystem picks the target on the way, so raiders fight back
+        # against defenders, and at the base the base itself becomes the target.
         for soldier in soldiers:
-            if soldier.target is None or soldier.destination != self.player_base_pos:
-                enemy_base = self.world.get_base(1)
-                if enemy_base and enemy_base.alive:
-                    was_new_target = soldier.target is None
-                    soldier.target = enemy_base.id
-                    soldier.destination = self.player_base_pos
-                    if was_new_target:
-                        self._log("attack", f"Soldier {soldier.id} attacking player base")
+            target = self.world.get_entity(soldier.target) if soldier.target is not None else None
+            if target is not None and target.alive:
+                continue    # busy fighting
+            if soldier.destination != self.player_base_pos:
+                soldier.target = None
+                soldier.destination = self.player_base_pos
+                soldier.path = []
+                self._log("attack", f"Soldier {soldier.id} marching on player base")
 
     def _assign_workers_to_gather(self, workers: List[Worker]) -> None:
         """Assign idle workers to gather minerals."""
@@ -1047,11 +1069,8 @@ class AISystem:
 
                 # Assign based on current AI state
                 if self.state == self.STATE_RAID and self.player_base_pos:
-                    # In raid mode, send to player base
+                    # In raid mode, send to player base (CombatSystem picks the target)
                     soldier.destination = self.player_base_pos
-                    enemy_base = self.world.get_base(1)
-                    if enemy_base and enemy_base.alive:
-                        soldier.target = enemy_base.id
                 elif self.state == self.STATE_SCOUTING and self.scouting_waypoints:
                     # In scouting mode, send to a waypoint
                     waypoint = self.scouting_waypoints.pop(0)

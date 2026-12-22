@@ -1314,6 +1314,7 @@ class PygameRenderer:
             'key_q': False,
             'key_b': False,
             'key_r': False,        # For restart
+            'key_escape': False,   # Esc: leave build mode, else quit
             'key_x': False,        # For debug explosion test
             'mouse_pos': pygame.mouse.get_pos(),
             'mouse_held': pygame.mouse.get_pressed()[0],  # Left button held
@@ -1331,7 +1332,7 @@ class PygameRenderer:
                 result['quit'] = True
             elif event.type == pygame.KEYDOWN:
                 if event.key == pygame.K_ESCAPE:
-                    result['quit'] = True
+                    result['key_escape'] = True     # main.py: leave build mode, else quit
                 elif event.key == pygame.K_q:
                     result['key_q'] = True
                 elif event.key == pygame.K_b:

@@ -17,7 +17,7 @@ from .events import (
     MineDepletedEvent, BaseUnderAttackEvent, AIDecisionEvent,
     InsufficientMineralsEvent, WorkerWaitingForMineralsEvent, UnitReadyEvent,
     ProductionCompletedEvent, ProductionStartedEvent, GatheringStartedEvent,
-    BuildingConstructionStartEvent, BuildingPlacedEvent, CommandEvent
+    BuildingConstructionStartEvent, BuildingConstructionCancelledEvent, BuildingPlacedEvent, CommandEvent
 )
 
 # Worker names (short English first names)
@@ -785,6 +785,7 @@ class SFXEventHandler:
         event_bus.subscribe(GatheringStartedEvent, self.on_gathering_started)
         event_bus.subscribe(WorkerWaitingForMineralsEvent, self.on_waiting_for_minerals)
         event_bus.subscribe(BuildingConstructionStartEvent, self.on_construction_start)
+        event_bus.subscribe(BuildingConstructionCancelledEvent, self.on_construction_cancelled)
         event_bus.subscribe(BuildingPlacedEvent, self.on_building_placed)
         event_bus.subscribe(ProductionStartedEvent, self.on_production_started)
         event_bus.subscribe(CommandEvent, self.on_command)
@@ -852,6 +853,12 @@ class SFXEventHandler:
         if event.team == 1:
             self.sfx.stop_loop('waiting_for_minerals')  # Stop waiting sound
             self.sfx.play_loop('building_construction')
+
+    def on_construction_cancelled(self, event: BuildingConstructionCancelledEvent) -> None:
+        """Stop the construction and waiting sounds when the worker got another order."""
+        if event.team == 1:
+            self.sfx.stop_loop('waiting_for_minerals')
+            self.sfx.stop_loop('building_construction')
 
     def on_building_placed(self, event: BuildingPlacedEvent) -> None:
         """Play reward sound when building is complete."""

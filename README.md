@@ -74,7 +74,7 @@ microcraft/
 
 ## In welcher Reihenfolge lesen
 
-Lesen Sie die einfache Fassung, `simple/`. Jede Datei beginnt mit einem Kommentar, wozu sie da ist und was Sie als Nächstes lesen.
+Lesen Sie die einfache Fassung, `simple/`. Jede Datei beginnt mit einem Kommentar, wozu sie da ist; die meisten nennen am Ende, was Sie als Nächstes lesen.
 
 1. `simple/main.py`: Was beim Start passiert und die Spielschleife (Eingabe lesen, Spiel weiterrechnen, zeichnen).
 2. `simple/core/game.py`: `Game.update()` und `_sim_step()`, die alle Systeme in fester Reihenfolge aufrufen; was ein Mausklick bewirkt.

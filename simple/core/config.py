@@ -24,7 +24,7 @@ TEAM_AI = 2
 # Tile codes in data/map.csv
 TILE_GROUND = 0
 TILE_WALL = 1
-TILE_MINERAL = 2        # only drawn as rock; the minerals you can mine come from scenario.json
+TILE_MINERAL = 2        # old mineral marker: drawn as ground; the minerals you can mine come from scenario.json
 TILE_PLAYER_SPAWN = 8
 TILE_AI_SPAWN = 9
 

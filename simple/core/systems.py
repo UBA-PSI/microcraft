@@ -6,7 +6,7 @@ all of them, 30 times per second, in a fixed order. dt is the length of one
 tick in seconds (1/30). No system calls another one, and none of them decides
 when it runs: the game loop calls them (Inversion of Control).
 
-    MovementSystem           units walk towards their destination
+    MovementSystem           units walk straight to their destination, also across rock
     CombatSystem             soldiers shoot; publishes AttackEvent and DeathEvent
     ResourceSystem           workers mine and carry minerals home
     ProductionSystem         buildings finish units
@@ -37,7 +37,7 @@ def distance(a, b) -> float:
 
 
 class MovementSystem:
-    """Moves every unit a step towards its destination."""
+    """Moves every unit a step towards its destination, in a straight line (A* in full/)."""
 
     def update(self, world, dt: float) -> None:
         for entity in list(world.entities.values()):
@@ -113,14 +113,21 @@ class CombatSystem:
                 world.remove_entity(target.id)
 
     def find_target(self, world, soldier):
-        """The soldier's current target if it still exists, else the nearest enemy in range."""
+        """The soldier's current target if it still exists, else the nearest enemy in range.
+
+        A soldier on its way to a building fights back: an enemy unit in range
+        becomes its new target.
+        """
         target = world.get_entity(soldier.target)
-        if target is not None and target.alive:
+        if target is not None and target.alive and not isinstance(target, Building):
             return target
 
-        target = world.get_nearest_enemy(soldier, soldier.attack_range)
-        soldier.target = target.id if target is not None else None
-        return target
+        nearest = world.get_nearest_enemy(soldier, soldier.attack_range)
+        if target is not None and target.alive and not isinstance(nearest, Unit):
+            return target       # no enemy unit in range: keep walking to the building
+
+        soldier.target = nearest.id if nearest is not None else None
+        return nearest
 
 
 class ResourceSystem:
@@ -134,14 +141,16 @@ class ResourceSystem:
             if not isinstance(entity, Worker) or not entity.alive:
                 continue
 
-            if entity.carrying > 0:
+            if entity.gather_target is None:
+                # No mining order (or the player sent the worker elsewhere):
+                # it keeps what it carries and brings it home with its next mining order
+                entity.state = "idle"
+            elif entity.carrying > 0:
                 entity.state = "returning"
                 self.return_to_base(world, entity)
-            elif entity.gather_target is not None:
+            else:
                 entity.state = "gathering"
                 self.gather(world, entity, dt)
-            else:
-                entity.state = "idle"
 
     def return_to_base(self, world, worker) -> None:
         """Walk home; once close enough, drop the minerals and go back to the patch."""
@@ -206,10 +215,12 @@ class ProductionSystem:
             if entity.production_progress < 1.0:
                 continue
 
-            # Done: the new unit appears two tiles to the right of the building
+            # Done: the new unit appears two tiles from the building, on the side
+            # that faces the middle of the map (so it never lands outside the map)
             entity.current_production = None
             entity.production_progress = 0.0
-            pos = (entity.x + 2, entity.y)
+            side = 2 if entity.x < world.game_map.width / 2 else -2
+            pos = (entity.x + side, entity.y)
             if unit_type == "Worker":
                 unit = Worker(world.get_next_id(), entity.team, pos)
             else:
@@ -339,7 +350,7 @@ class AISystem:
         if base is None:
             return
         if world.spend_minerals(TEAM_AI, BUILDING_STATS["Barracks"]["cost"]):
-            world.spawn(Barracks(world.get_next_id(), TEAM_AI, (base.x + 4, base.y)))
+            world.spawn(Barracks(world.get_next_id(), TEAM_AI, (base.x - 4, base.y)))
 
     def send_soldiers_to_player_base(self, world, soldiers) -> None:
         player_base = world.get_base(TEAM_PLAYER)

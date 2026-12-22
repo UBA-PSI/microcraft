@@ -148,6 +148,9 @@ class Game:
             # Attack (workers just walk there)
             if isinstance(unit, Soldier):
                 unit.target = enemy.id
+            else:
+                unit.gather_target = None
+                unit.build_target = None
             unit.destination = (enemy.x, enemy.y)
         else:
             # Move: forget earlier orders, otherwise the systems would send the unit back

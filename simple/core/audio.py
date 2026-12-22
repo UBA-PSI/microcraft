@@ -14,7 +14,10 @@ does nothing. main.py uses it with --no-sound. The two classes share no
 parent class; main.py only calls sound_handler.cleanup() and does not care
 which class the object comes from. That is duck typing.
 
-Read next: systems.py, where the events are published.
+The events it listens to are published in systems.py and game.py.
+
+Read next: ../renderer.py, only if you want to change how things look.
+The reading order ends here.
 """
 from pathlib import Path
 
