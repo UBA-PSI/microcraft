@@ -3,7 +3,7 @@ MicroCraft Full Systems - Complete Implementation
 
 Advanced features:
 - A* Pathfinding
-- 5-state AI
+- AI as a state machine with 6 states
 - Production Queues
 - Fog of War updates
 """

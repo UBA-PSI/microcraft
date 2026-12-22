@@ -4,9 +4,9 @@ Complete implementation with all RTS features.
 
 Features beyond simple/:
 - Fog of War (visible/explored grids)
-- BFS Pathfinding
+- A* Pathfinding
 - Production Queues (max 5)
-- 5-state AI
-- 6 Event Types
+- AI as a state machine with 6 states
+- about 20 event types
 - Building Placement Constraints
 """

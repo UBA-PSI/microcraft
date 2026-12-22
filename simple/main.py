@@ -1,196 +1,139 @@
-#!/usr/bin/env python3
 """
-MicroCraft Simple - Main Entry Point
-=====================================
+MicroCraft, simple version. Start reading here.
 
-This is the lecture live-coding version.
-Run with: python -m simple.main [--console]
+Start from the project folder (the one with README.md):
 
-For the lecture:
-1. Start with simple/live/ files empty
-2. Live-code entities.py, events.py, effects_festive.py
-3. Watch the game come to life!
+    python -m simple.main               # with sound, if there is an audio device
+    python -m simple.main --no-sound    # silent
+    python -m simple.main --verbose     # also print every death and spawn
 
-For testing/demo:
-- Copy files from simple/ref/ to simple/live/
-- Or use --use-ref flag to load reference implementations directly
+What this file does:
+1. create the Game (all rules and game state, simple/core/game.py)
+2. create the SimpleRenderer (window, drawing, keyboard, mouse, simple/renderer.py)
+3. create the handlers that react to events: explosion and sound
+4. run the game loop: read input -> update the game -> draw, until the game is over
+
+Reading order after this file: core/game.py, core/entities.py, core/systems.py,
+core/events.py, core/effects_festive.py, core/audio.py.
 """
 import argparse
-import sys
-from pathlib import Path
 
-# Add project root to path
-PROJECT_ROOT = Path(__file__).parent.parent
-sys.path.insert(0, str(PROJECT_ROOT))
+from simple.core.audio import NullAudioHandler, SoundHandler
+from simple.core.config import SCREEN_WIDTH, SCREEN_HEIGHT, SOUNDS_DIR, TEAM_PLAYER
+from simple.core.game import Game
+from simple.core.logger import LoggerHandler
+from simple.renderer import SimpleRenderer
+
+# The festive explosion is optional, like a plugin: if core/effects_festive.py
+# is missing, the import fails, we catch the ImportError and play without it.
+try:
+    from simple.core.effects_festive import FestiveExplosionHandler
+except ImportError:
+    FestiveExplosionHandler = None
+
+CAMERA_SPEED = 15.0     # tiles per second
+FRAME_DT = 1.0 / 60     # the renderer draws about 60 frames per second
 
 
 def main():
-    parser = argparse.ArgumentParser(description="MicroCraft - StarCraft-style RTS for teaching OOP")
-    parser.add_argument('--use-ref', action='store_true',
-                       help='Use reference implementations from simple/ref/')
-    parser.add_argument('--simple-renderer', action='store_true',
-                       help='Use simple shapes renderer (ignored - always used in simple mode)')
+    parser = argparse.ArgumentParser(description="MicroCraft, simple version")
+    parser.add_argument("--no-sound", action="store_true", help="no music and no sound effects")
+    parser.add_argument("--verbose", action="store_true", help="print deaths and spawns in the terminal")
     args = parser.parse_args()
 
-    # Choose which entity/event implementations to use
-    if args.use_ref:
-        print("Using reference implementations from simple/ref/")
-        # Monkey-patch the live module to use ref implementations
-        from simple import ref
-        from simple import live
-        live.entities = ref.entities
-        live.events = ref.events
-        live.effects_festive = ref.effects_festive
-        live.audio = ref.audio
-
-        # Also update sys.modules so imports work
-        sys.modules['simple.live.entities'] = ref.entities
-        sys.modules['simple.live.events'] = ref.events
-        sys.modules['simple.live.effects_festive'] = ref.effects_festive
-        sys.modules['simple.live.audio'] = ref.audio
-
-    # Import game components (after potential monkey-patching)
-    try:
-        from simple.shared.game import Game
-        from simple.live.events import event_bus
-    except ImportError as e:
-        print(f"Error: Could not import live-coded modules: {e}")
-        print("\nHave you implemented the files in simple/live/?")
-        print("Or use --use-ref to use reference implementations.")
-        sys.exit(1)
-
-    # FestiveExplosionHandler is optional - game works without it
-    try:
-        from simple.live.effects_festive import FestiveExplosionHandler
-    except ImportError:
-        FestiveExplosionHandler = None
-
-    # Create game
     game = Game()
-
-    # Create renderer - simple mode always uses SimpleRenderer
-    # (PygameRenderer requires full mode code that isn't available here)
-    from frontends.simple_renderer import SimpleRenderer
-    renderer = SimpleRenderer(1024, 768)
-
-    # Initialize game
     game.setup()
+    renderer = SimpleRenderer(SCREEN_WIDTH, SCREEN_HEIGHT)
 
-    # Register the festive explosion handler (IoC demo!)
-    # Optional: Only if effects_festive.py has been implemented
-    festive_handler = None
-    if FestiveExplosionHandler:
+    # Each handler subscribes itself at the event bus in its __init__.
+    # The combat code does not know any of them.
+    if FestiveExplosionHandler is not None:
         festive_handler = FestiveExplosionHandler(game.particles)
 
-    # Register sound handler
-    sound_handler = None
-    if True:  # Always try to load audio in pygame mode
-        try:
-            from simple.live.audio import SoundHandler
-            sounds_dir = PROJECT_ROOT / "assets" / "sounds"
-            sound_handler = SoundHandler(sounds_dir, enabled=True)
-        except ImportError:
-            pass  # Audio module not available
+    if args.no_sound:
+        sound_handler = NullAudioHandler()
+    else:
+        sound_handler = SoundHandler(SOUNDS_DIR)
 
-    # Center camera on player base
-    player_base = game.world.get_base(1)
-    if player_base:
-        renderer.camera.center_on(player_base.x, player_base.y)
+    if args.verbose:
+        logger_handler = LoggerHandler()
+
+    # Start with the player's base in the middle of the window
+    player_base = game.world.get_base(TEAM_PLAYER)
+    renderer.camera.center_on(player_base.x, player_base.y)
 
     print("MicroCraft started!")
-    print("Controls: WASD/Arrows move camera, LMB select/command, Q produce, B build, ESC quit")
+    print("Controls: WASD/arrow keys move the camera, left click selects or gives an order,")
+    print("          Q produces a unit, B builds a barracks (worker selected), Esc quits")
 
-    # Main game loop
+    # try/finally: close window and sound even if the game crashes or you press Ctrl+C
     try:
-        while game.running:
-            # Handle input
-            input_state = renderer.handle_input()
-
-            if input_state['quit']:
-                # ESC cancels build mode first, then quits
-                if game.build_mode:
-                    game.build_mode = False
-                    game.build_type = None
-                else:
-                    game.running = False
-                    break
-
-            # Handle left-click (smart click: select own / command selected)
-            if input_state['left_click']:
-                sx, sy = input_state['left_click']
-                wx, wy = renderer.camera.screen_to_world(sx, sy)
-
-                # Check what was clicked
-                clicked_entity = None
-                best_dist = 1.5  # Selection radius
-                for entity in game.world.entities.values():
-                    dx = entity.x - wx
-                    dy = entity.y - wy
-                    dist = (dx * dx + dy * dy) ** 0.5
-                    if dist < best_dist:
-                        best_dist = dist
-                        clicked_entity = entity
-
-                # Determine action: select own entity or command selected unit
-                if clicked_entity and clicked_entity.team == 1:
-                    # Click on own entity: select it
-                    game.select_at(wx, wy)
-                elif game.selected_entity is not None:
-                    # Has selection and clicked elsewhere: issue command
-                    game.issue_command(wx, wy)
-                else:
-                    # No entity clicked, no selection: deselect
-                    game.selected_entity = None
-
-            # Handle production (Q key)
-            if input_state['key_q']:
-                game.request_production()
-
-            # Handle building (B key)
-            if input_state.get('key_b'):
-                game.start_build_mode()
-
-            # Camera movement (WASD/Arrow keys)
-            camera_speed = 15.0  # Tiles per second
-            dt = 1.0 / 60.0  # Approximate frame time
-            if input_state.get('camera_up'):
-                renderer.camera.y -= camera_speed * dt
-            if input_state.get('camera_down'):
-                renderer.camera.y += camera_speed * dt
-            if input_state.get('camera_left'):
-                renderer.camera.x -= camera_speed * dt
-            if input_state.get('camera_right'):
-                renderer.camera.x += camera_speed * dt
-
-            # Update game state
-            game.update()
-
-            # Render
-            renderer.render_frame(
-                game.world,
-                renderer.camera,
-                game.particles,
-                game.selected_entity,
-                build_mode=game.build_mode
-            )
-
+        run_game_loop(game, renderer)
     except KeyboardInterrupt:
         pass
     finally:
-        renderer.cleanup()
+        sound_handler.cleanup()
+        renderer.cleanup()      # last: pygame.quit() also closes the sound
         game.cleanup()
-        if sound_handler:
-            sound_handler.cleanup()
 
-    # Print result
-    if game.world.game_over:
-        if game.world.winner == 1:
-            print("\n🎉 Victory! You defeated the AI!")
-        else:
-            print("\n💀 Defeat! The AI destroyed your base!")
+    print_result(game)
+
+
+def run_game_loop(game, renderer):
+    """Read input, update the game, draw. Once per frame, until the game is over."""
+    while game.running:
+        input_state = renderer.handle_input()
+
+        if input_state["quit"]:             # window closed
+            break
+        if input_state["key_escape"]:
+            if game.build_mode:
+                game.cancel_build_mode()    # Esc first leaves build mode ...
+            else:
+                break                       # ... and otherwise ends the game
+
+        if input_state["left_click"]:
+            sx, sy = input_state["left_click"]                  # pixels in the window
+            wx, wy = renderer.camera.screen_to_world(sx, sy)    # tiles on the map
+            game.handle_click(wx, wy)
+        if input_state["key_q"]:
+            game.request_production()
+        if input_state["key_b"]:
+            game.start_build_mode()
+        move_camera(renderer.camera, input_state)
+
+        game.update()
+
+        renderer.render_frame(
+            game.world,
+            renderer.camera,
+            game.particles,
+            game.selected_entity,
+            build_mode=game.build_mode
+        )
+
+
+def move_camera(camera, input_state):
+    """WASD or arrow keys move the visible part of the map."""
+    step = CAMERA_SPEED * FRAME_DT
+    if input_state["camera_up"]:
+        camera.y -= step
+    if input_state["camera_down"]:
+        camera.y += step
+    if input_state["camera_left"]:
+        camera.x -= step
+    if input_state["camera_right"]:
+        camera.x += step
+
+
+def print_result(game):
+    if not game.world.game_over:
+        print("Game ended.")
+    elif game.world.winner == TEAM_PLAYER:
+        print("Victory! You destroyed the AI's base.")
     else:
-        print("\nGame ended.")
+        print("Defeat! The AI destroyed your base.")
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()

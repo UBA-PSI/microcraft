@@ -9,7 +9,7 @@ Features:
 - A* Pathfinding
 - Fog of War
 - Production Queues (max 5)
-- 5-state AI
+- AI as a state machine with 6 states
 - All event types
 - Left-click only controls
 """
@@ -355,7 +355,7 @@ def main():
 
     # Create renderer (pygame only for full version)
     try:
-        from frontends.pygame_renderer import PygameRenderer
+        from full.renderer import PygameRenderer
         import pygame
         renderer = PygameRenderer(1024, 768)
     except ImportError as e:

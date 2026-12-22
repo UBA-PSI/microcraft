@@ -156,5 +156,5 @@ class TestAISystem:
     def test_ai_has_valid_state(self, world):
         from full.core.systems import AISystem
         ai = AISystem(world, team=2)
-        valid_states = ["opening", "economy", "military", "army", "attack"]
+        valid_states = ["opening", "economy", "military", "army", "scouting", "raid"]
         assert ai.state in valid_states

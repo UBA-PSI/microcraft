@@ -1,16 +1,11 @@
 """
-Pygame Renderer (Sprite Version)
-Full-featured renderer with sprites, animations, and effects.
+PygameRenderer: the window of the full version, with sprites, music,
+sound effects, fog of war and HUD.
 
-DUCK TYPING EXAMPLE:
-This class has the same interface as SimpleRenderer:
-- __init__(width, height)
-- render_frame(world, camera, particles)
-- handle_input() -> dict
-- cleanup()
-
-No shared base class needed! The game loop just calls these methods.
-If it looks like a renderer and quacks like a renderer, it's a renderer.
+Like SimpleRenderer (simple/renderer.py) it offers handle_input(),
+render_frame(...), cleanup() and a camera, without a shared parent class
+(duck typing). full/main.py additionally uses methods only this renderer
+has (loading screen, fade-in, music, sfx), so the two are not interchangeable.
 """
 import math
 import random

@@ -1,90 +1,100 @@
 # MicroCraft
 
-Ein minimales Echtzeit-Strategiespiel im StarCraft-Stil zum Erlernen von OOP-Konzepten in Python.
+Ein kleines Echtzeit-Strategiespiel im Stil von StarCraft, geschrieben in Python mit Pygame. Arbeiter sammeln Mineralien, Soldaten kämpfen, wer die gegnerische Basis zerstört, gewinnt.
 
-## Schnellstart
+MicroCraft gehört zur Lehrveranstaltung Inf-Einf-B an der Universität Bamberg. Es zeigt, wie ein größeres Python-Programm aufgebaut ist, das funktioniert: Klassen und Vererbung, ein Ereignisbus (Inversion of Control), Duck Typing, Daten in JSON-Dateien. Gelernt wird durch Lesen. Einen Rundgang durch den Code gibt es auf der Kursseite: [MicroCraft von innen](https://inf.zone/lectures/7-python-contd/microcraft-walkthrough/).
+
+## Starten
+
+Sie brauchen Python 3.10 oder neuer (getestet mit 3.12 und 3.15) und ein Terminal. Das Spiel öffnet ein eigenes Fenster, im Codespace und im Dev Container geht das nicht.
 
 ```bash
-# Virtuelle Umgebung aktivieren
-source venv/bin/activate  # macOS/Linux
-# oder: venv\Scripts\activate  # Windows
+git clone https://github.com/UBA-PSI/microcraft.git
+cd microcraft
+python3 -m venv venv              # Windows: py -m venv venv
+source venv/bin/activate          # Windows: venv\Scripts\activate
+pip install -r requirements.txt   # pygame-ce und numpy
 
-# Abhängigkeiten installieren
-pip install -r requirements.txt
-
-# Simple Version starten (Live-Coding)
-python -m simple.main --use-ref
-
-# Full Version starten (Feature-komplett)
-python -m full.main
+python -m simple.main             # einfache Fassung: Kreise und Rechtecke
+python -m full.main               # volle Fassung: Grafik, Musik, Nebel des Krieges
 ```
 
-## Projektstruktur
+`pygame-ce` ist die Community-Ausgabe von Pygame (im Code weiter `import pygame`). Ist in derselben venv schon das alte Paket `pygame` installiert, entfernen Sie es vorher mit `pip uninstall pygame`.
 
-```
-microcraft/
-├── simple/          # Live-Coding Version (90min Vorlesung)
-│   ├── live/        # TODOs für Vorlesung (wird live gecodet)
-│   ├── ref/         # Referenz-Implementierungen
-│   └── shared/      # Fertige Infrastruktur
-├── full/            # Feature-komplette Version
-│   └── core/        # A*, Fog of War, 5-State AI
-├── frontends/       # Renderer (Duck Typing Demo)
-│   ├── pygame_renderer.py   # Mit Sprites
-│   └── simple_renderer.py   # Mit Kreisen/Rechtecken
-├── data/            # JSON/CSV Konfiguration
-└── assets/          # Grafik/Audio
-```
+Optionen:
+
+| Befehl | Wirkung |
+|---|---|
+| `python -m simple.main --no-sound` | ohne Musik und Soundeffekte |
+| `python -m simple.main --verbose` | gibt jeden Tod und jede neue Einheit im Terminal aus |
+| `python -m full.main --verbose` | gibt die Ereignisse im Terminal aus |
+| `python -m full.main --debug` | ohne Nebel des Krieges, Entscheidungen der KI in `ai_debug.log` |
+| `python -m full.main --xmas` | festliche Explosionen |
 
 ## Steuerung
 
 | Taste | Aktion |
-|-------|--------|
+|---|---|
 | WASD / Pfeiltasten | Kamera bewegen |
-| Linksklick | Auswählen / Befehl geben |
-| Q | Produktion starten |
-| B | Gebäude bauen (Worker ausgewählt) |
-| ESC | Beenden |
+| linke Maustaste | eigene Einheit oder eigenes Gebäude wählen; sonst Befehl an die gewählte Einheit (gehen, Mineral abbauen, angreifen) |
+| Q | gewähltes Gebäude produziert eine Einheit (Basis: Worker, Kaserne: Soldier) |
+| B | Kaserne bauen (ein Worker ist gewählt), danach auf den Bauplatz klicken |
+| Esc | Baumodus verlassen, sonst Spiel beenden |
+| R | nach Spielende neue Runde (nur `full`) |
 
-## Lernziele
+In der vollen Fassung wählen Sie mit gedrückter linker Maustaste mehrere Einheiten auf einmal.
 
-Das Projekt demonstriert drei OOP-Konzepte:
+## Aufbau
 
-1. **Vererbung** (30min): `Entity` → `Unit` → `Worker`/`Soldier`
-   - Datei: `simple/live/entities.py`
-
-2. **Duck Typing** (20min): `PygameRenderer` vs `SimpleRenderer`
-   - Keine gemeinsame Basisklasse, gleiches Interface
-
-3. **Inversion of Control** (25min): `EventBus` + Handler
-   - Dateien: `simple/live/events.py`, `simple/live/effects_festive.py`
-
-## Kommandozeilen-Optionen
-
-```bash
-# Simple Version (immer SimpleRenderer - Kreise/Rechtecke)
-python -m simple.main              # Nutzt live/ (für Vorlesung)
-python -m simple.main --use-ref    # Nutzt ref/ (für Demo)
-
-# Full Version
-python -m full.main                # Pygame GUI mit Sprites
-python -m full.main --verbose      # Mit Event-Log
-python -m full.main --debug        # Kein Fog of War, AI-Log
-python -m full.main --xmas         # Festliche Explosionen
-python -m full.main --simple-renderer  # Mit SimpleRenderer
-
-# Oder via run.sh:
-./run.sh simple --ref              # Simple + Referenz-Impl
-./run.sh full                      # Full Version mit Sprites
-./run.sh full --debug              # Full + Debug-Modus
-./run.sh full --xmas               # Full + Weihnachts-Effekte
 ```
+microcraft/
+├── simple/                  einfache Fassung, zum Lesen gedacht
+│   ├── main.py              Start und Spielschleife: hier anfangen
+│   ├── renderer.py          Fenster, Zeichnen, Tastatur und Maus (SimpleRenderer)
+│   └── core/                Spiellogik, zeichnet nichts
+│       ├── game.py          Game: setzt alles zusammen, Befehle des Spielers
+│       ├── entities.py      Entity, Unit, Worker, Soldier, Building, Base, Barracks
+│       ├── systems.py       die Regeln: Bewegung, Kampf, Abbau, Produktion, Bauen, KI
+│       ├── events.py        Ereignisse (DeathEvent, …) und der EventBus
+│       ├── effects_festive.py  FestiveExplosionHandler: Feuerwerk beim Tod einer Einheit
+│       ├── audio.py         SoundHandler und NullAudioHandler
+│       ├── logger.py        LoggerHandler (--verbose)
+│       ├── world.py         World: alle Einheiten, Mineralien, Spielende
+│       ├── map_loader.py    Karte aus data/map.csv, MineralPatch
+│       ├── particle_system.py  Partikel für Explosionen
+│       └── config.py        Konstanten, lädt data/units.json und data/buildings.json
+├── full/                    volle Fassung: dieselben Ideen, mehr Funktionen
+│   ├── main.py              Start und Spielschleife
+│   ├── renderer.py          PygameRenderer: Sprites, Musik, HUD
+│   └── core/                A*-Wegsuche, Nebel des Krieges, KI mit sechs Zuständen, rund 20 Ereignisse
+├── data/                    Werte des Spiels: units.json, buildings.json, scenario.json, map.csv
+├── assets/                  Grafik und Musik
+└── tests/                   pytest
+```
+
+## In welcher Reihenfolge lesen
+
+Lesen Sie die einfache Fassung, `simple/`. Jede Datei beginnt mit einem Kommentar, wozu sie da ist und was Sie als Nächstes lesen.
+
+1. `simple/main.py`: Was beim Start passiert und die Spielschleife (Eingabe lesen, Spiel weiterrechnen, zeichnen).
+2. `simple/core/game.py`: `Game.update()` und `_sim_step()`, die alle Systeme in fester Reihenfolge aufrufen; was ein Mausklick bewirkt.
+3. `simple/core/entities.py`: die Klassen der Einheiten und Gebäude. Die Zahlen dazu stehen in `data/units.json`.
+4. `simple/core/systems.py`: die Regeln, je System eine Klasse mit `update(world, dt)`. Im `CombatSystem` steht, was beim Tod einer Einheit passiert.
+5. `simple/core/events.py`: der `EventBus` mit `subscribe` und `publish`.
+6. `simple/core/effects_festive.py` und `simple/core/audio.py`: zwei Zuhörer am Bus.
+7. `simple/renderer.py`: wie gezeichnet wird. Das brauchen Sie nur, wenn Sie das Aussehen ändern wollen.
+
+Ein paar Dinge im Code kamen in der Vorlesung nicht vor. Die Kommentare im Code erklären sie dort, wo sie zuerst auftauchen: `@dataclass` (`events.py`), `field(default_factory=…)` (`map_loader.py`), `@property` (`particle_system.py`), `*args` und `**kwargs` (`audio.py`). Typhinweise wie `dt: float` oder `-> None` sagen, was hinein- und herauskommt; Python prüft sie nicht, Sie können sie überlesen.
+
+Zum Ausprobieren: Setzen Sie in `data/units.json` beim Worker `"speed"` auf `10`, oder kommentieren Sie in `simple/main.py` die beiden Zeilen `if FestiveExplosionHandler is not None:` und `festive_handler = FestiveExplosionHandler(game.particles)` aus. Was passiert, und warum ändert sich am Kampfcode nichts?
 
 ## Tests
 
 ```bash
-python -m pytest tests/ -v
+python -m pytest -q
 ```
+
+Die Tests öffnen kein Fenster. `tests/test_simple_game.py` zeigt an der einfachen Fassung, wie ein pytest-Test aussieht.
 
 ## Audio
 
@@ -112,13 +122,4 @@ Entwickelt mit **Claude Code** (Anthropic)
 ### Grafik
 Sprites generiert mit **Google Imagen 3** (Nano Banana Pro)
 
-### Audio
-- **Musik**: Scott Buckley - CC-BY 4.0 - https://www.scottbuckley.com.au
-- **Sound-Effekte**: Shapeforms Audio - https://shapeforms.itch.io/shapeforms-audio-free-sfx
-
-## Lizenz und Fremdmaterial
-
-- **Code:** MIT-Lizenz (siehe `LICENSE`). Sie dürfen ihn ändern und in eigene Projekte übernehmen, auch in Ihr Abschlussprojekt, solange der Lizenzhinweis erhalten bleibt.
-- **Grafik:** Die Sprites in `assets/` sind mit Google Imagen 3 erzeugt und stehen, soweit an ihnen Rechte bestehen, ebenfalls unter der MIT-Lizenz.
-- **Musik:** Scott Buckley, CC BY 4.0 (https://www.scottbuckley.com.au). Bei Weitergabe den Urheber nennen.
-- **Sound-Effekte:** Shapeforms Audio, nicht im Repository enthalten und nicht von dieser Lizenz erfasst (siehe oben, Abschnitt „Sound-Effekte“).
+#

@@ -15,16 +15,20 @@ def test_full_core_imports():
     from full.core.effects import ParticleSystem
 
 
-def test_simple_ref_imports():
-    """Simple version reference implementations should import."""
-    from simple.ref.entities import Entity, Worker, Soldier, Base, Barracks
-    from simple.ref.events import event_bus, SpawnEvent, DeathEvent
+def test_simple_core_imports():
+    """Simple version core modules should import."""
+    from simple.core.entities import Entity, Unit, Worker, Soldier, Building, Base, Barracks
+    from simple.core.events import event_bus, EventBus, SpawnEvent, DeathEvent
+    from simple.core.effects_festive import FestiveExplosionHandler
+    from simple.core.audio import SoundHandler, NullAudioHandler
+    from simple.core.logger import LoggerHandler
 
 
-def test_frontends_import():
-    """Frontend renderers should import (pygame may not be available)."""
+def test_renderers_import():
+    """Both renderers should import (pygame may not be available)."""
     try:
-        from frontends.pygame_renderer import PygameRenderer, Camera
+        from full.renderer import PygameRenderer, Camera
+        from simple.renderer import SimpleRenderer
     except ImportError:
         pytest.skip("pygame not installed")
 
@@ -34,6 +38,7 @@ def test_full_main_import():
     from full.main import Game
 
 
-def test_simple_shared_import():
-    """Simple version shared modules should import."""
-    from simple.shared.game import Game
+def test_simple_main_import():
+    """Simple version game and main module should import."""
+    from simple.core.game import Game
+    from simple.main import main
